@@ -1,5 +1,7 @@
 # brackets
 
+[![CI](https://github.com/Aquilabot/brackets/actions/workflows/ci.yml/badge.svg)](https://github.com/Aquilabot/brackets/actions/workflows/ci.yml)
+
 Tournament formats for Go: seeding, brackets, byes, Swiss pairings, round
 robins, group stages, free-for-all lobby leagues and multi-stage flows.
 

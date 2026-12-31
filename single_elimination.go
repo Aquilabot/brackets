@@ -39,8 +39,9 @@ func (SingleElimination) Plan(participants []Participant, opts Options) ([]Stage
 	next := 0
 	for r := range rounds {
 		count := size >> (r + 1)
+		prefix := "r" + itoa(r+1) + "-m"
 		for m := range count {
-			matches[next].ID = ib.s("r").n(r + 1).s("-m").n(m + 1).end()
+			matches[next].ID = ib.s(prefix).n(m + 1).end()
 			next++
 		}
 	}

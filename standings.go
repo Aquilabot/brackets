@@ -40,11 +40,7 @@ func (s *Standing) Diff() int { return s.PointsFor - s.PointsAgainst }
 // and finished matches. See [Standing] for the tie-breakers.
 func Standings(st *Stage) []Standing {
 	t := newTable(st.Participants, st.Byes)
-	for i := range st.Matches {
-		if m := &st.Matches[i]; m.Status == Finished {
-			t.addMatch(m)
-		}
-	}
+	t.addMatches(st.Matches, true)
 	t.rank(st.Standings)
 	out := t.standings()
 	t.release()

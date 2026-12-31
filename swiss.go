@@ -78,8 +78,9 @@ func (f Swiss) Plan(participants []Participant, opts Options) ([]Stage, error) {
 func (f Swiss) Advance(st *Stage, _ *Match) (*Advance, error) {
 	t := NewTally(st.Participants, st.Byes)
 	for i := range st.Matches {
-		t.Add(&st.Matches[i])
+		t.count(&st.Matches[i])
 	}
+	t.table().addMatches(st.Matches, false)
 	return f.AdvanceTally(st, t)
 }
 
@@ -149,10 +150,11 @@ func pairMatches(t *table, round int, pairs [][2]int32) []Match {
 	ib := newIDBuilder(len(pairs), len("swiss-r-m")+digits(round)+digits(len(pairs)))
 	matches := make([]Match, len(pairs))
 	slots := make([]Slot, 2*len(pairs))
+	prefix := "swiss-r" + itoa(round) + "-m"
 	for i, p := range pairs {
 		s := slots[2*i : 2*i+2 : 2*i+2]
 		s[0], s[1] = slotFor(t.ids[p[0]]), slotFor(t.ids[p[1]])
-		id := ib.s("swiss-r").n(round).s("-m").n(i + 1).end()
+		id := ib.s(prefix).n(i + 1).end()
 		matches[i] = Match{ID: id, Round: round, Number: i + 1, Slots: s, Size: 2}
 	}
 	return matches

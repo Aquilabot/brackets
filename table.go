@@ -196,6 +196,45 @@ func (s *Slot) ref() string {
 	return s.Placeholder
 }
 
+// addMatches is addMatch for a whole stage. Finished two-player matches whose
+// players sit where the guesses say, the bulk of any stage that is advanced
+// match by match, are recorded inline.
+func (t *table) addMatches(ms []Match, finishedOnly bool) {
+	if !t.indexed {
+		t.buildIndex(len(t.ids))
+	}
+	for i := range ms {
+		m := &ms[i]
+		if m.Status != Finished {
+			if !finishedOnly {
+				t.addMatch(m)
+			}
+			continue
+		}
+		if len(m.Slots) != 2 || !t.distinct || t.refs+2 > len(t.guesses) {
+			t.addMatch(m)
+			continue
+		}
+		a, b := &m.Slots[0], &m.Slots[1]
+		g := t.guesses[t.refs : t.refs+2]
+		ra, rb := g[0], g[1]
+		if uint(ra) >= uint(len(t.ids)) || uint(rb) >= uint(len(t.ids)) ||
+			a.ID == "" || b.ID == "" || t.ids[ra] != a.ID || t.ids[rb] != b.ID {
+			t.addMatch(m)
+			continue
+		}
+		t.refs += 2
+		draw := m.Winner == ""
+		wonA := !draw && a.ID == m.Winner
+		wonB := !draw && (ra == rb || !wonA) && b.ID == m.Winner
+		t.recs[ra].headToHead(a.Score, b.Score, draw, wonA)
+		t.recs[rb].headToHead(b.Score, a.Score, draw, wonB)
+		if !finishedOnly {
+			t.met = append(t.met, ra, rb)
+		}
+	}
+}
+
 // addMatch records a match: the pair that met, whatever the match status,
 // and the result if it is finished.
 func (t *table) addMatch(m *Match) {

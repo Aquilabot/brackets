@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `Standings` takes about 40% less time than in 0.1.1 and full Swiss runs
+  about 30% less, with identical results. Bracket plans are slightly faster.
+- The README benchmarks run with a fixed garbage collector pace, which makes
+  them repeatable. They are not comparable with the tables of earlier
+  versions; measured the same way, a 512-player Swiss takes 63 ms, against
+  283 ms in 0.1.0.
+
 ## [0.1.1] - 2026-12-31
 
 ### Changed

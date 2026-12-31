@@ -144,9 +144,16 @@ func newIDBuilder(n, width int) *idBuilder {
 
 func (b *idBuilder) s(v string) *idBuilder { b.sb.WriteString(v); return b }
 
+// n appends v, which must not be negative.
 func (b *idBuilder) n(v int) *idBuilder {
 	var buf [20]byte
-	b.sb.Write(strconv.AppendInt(buf[:0], int64(v), 10))
+	i := len(buf) - 1
+	for ; v >= 10; v /= 10 {
+		buf[i] = byte('0' + v%10)
+		i--
+	}
+	buf[i] = byte('0' + v)
+	b.sb.Write(buf[i:])
 	return b
 }
 

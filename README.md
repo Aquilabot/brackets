@@ -213,9 +213,19 @@ Every error wraps a sentinel, so `errors.Is` works, and carries details for
 
 ## Performance
 
-Measured with `go test -bench . -benchmem -count 6 -benchtime 150ms`
-(Go 1.27.5, linux/amd64, AMD Ryzen 7 5800X3D, pinned to two cores with
-`GOMAXPROCS=2`). Cells are the median of 6 runs, ± half the min-max spread.
+Measured on Go 1.27.5, linux/amd64, AMD Ryzen 7 5800X3D, pinned to four
+cores, with
+
+```sh
+GOMAXPROCS=4 GOGC=400 go test -run '^$' -bench . -benchmem -count 8 -benchtime 200ms
+```
+
+Cells are the median of 8 runs, ± half the min-max spread. `GOGC=400` is
+there for repeatability: a benchmark keeps almost nothing alive, so by
+default Go collects every 4 MiB allocated and the timings mostly show where
+those collections land. With 400 it collects about every 16 MiB, as it would
+by default in a program with 16 MiB in use. Expect higher times with the
+default in an otherwise empty process (`Run/swiss/n=512`: 71 ms).
 Scenarios are in [bench_test.go](bench_test.go):
 
 - `Plan/*`: plan the first stage for n participants (`round_robin_group` is
@@ -233,51 +243,51 @@ are dominated by that. Scratch memory is recycled between calls: a
 
 | Benchmark | time/op | B/op | allocs/op |
 | --- | ---: | ---: | ---: |
-| Plan/single_elimination/n=8 | 693 ns ±15% | 3.36 KiB | 8 |
-| Plan/single_elimination/n=64 | 4.21 µs ±4% | 25.5 KiB | 8 |
-| Plan/single_elimination/n=512 | 33.6 µs ±2% | 203 KiB | 8 |
-| Plan/single_elimination/n=4096 | 407 µs ±29% | 1.61 MiB | 10 |
-| Plan/double_elimination/n=8 | 1.17 µs ±9% | 5.12 KiB | 8 |
-| Plan/double_elimination/n=64 | 9.04 µs ±7% | 42.5 KiB | 10 |
-| Plan/double_elimination/n=512 | 86.4 µs ±13% | 340 KiB | 10 |
-| Plan/double_elimination/n=4096 | 590 µs ±8% | 2.66 MiB | 12 |
-| Plan/swiss/n=8 | 781 ns ±3% | 2.64 KiB | 6 |
-| Plan/swiss/n=64 | 4.36 µs ±9% | 18.7 KiB | 6 |
-| Plan/swiss/n=512 | 34.5 µs ±3% | 141 KiB | 6 |
-| Plan/swiss/n=4096 | 429 µs ±2% | 1.04 MiB | 7 |
-| Plan/round_robin_group/n=8 | 2.04 µs ±4% | 10.2 KiB | 7 |
-| Plan/round_robin_group/n=64 | 130 µs ±19% | 647 KiB | 8 |
-| Plan/round_robin_group/n=512 | 5.36 ms ±7% | 40.4 MiB | 9 |
-| Plan/ffa_league/n=64 | 8.89 µs ±16% | 40.5 KiB | 10 |
-| Plan/ffa_league/n=512 | 79.3 µs ±23% | 310 KiB | 11 |
-| Plan/ffa_league/n=4096 | 624 µs ±2% | 2.33 MiB | 13 |
-| Run/single_elimination/n=8 | 1.32 µs ±2% | 4.78 KiB | 22 |
-| Run/single_elimination/n=64 | 9.48 µs ±2% | 38.3 KiB | 134 |
-| Run/single_elimination/n=512 | 79.3 µs ±2% | 309 KiB | 1030 |
-| Run/single_elimination/n=4096 | 705 µs ±2% | 2.39 MiB | 8200 |
-| Run/double_elimination/n=8 | 2.26 µs ±16% | 7.63 KiB | 28 |
-| Run/double_elimination/n=64 | 18.7 µs ±6% | 66 KiB | 198 |
-| Run/double_elimination/n=512 | 160 µs ±6% | 533 KiB | 1542 |
-| Run/double_elimination/n=4096 | 2.16 ms ±3% | 4.35 MiB | 12299 |
-| Run/swiss/n=8 | 9.11 µs ±3% | 24.7 KiB | 62 |
-| Run/swiss/n=64 | 858 µs ±3% | 1.37 MiB | 793 |
-| Run/swiss/n=512 | 101 ms ±1% | 111 MiB | 9388 |
-| Run/swiss_12_rounds/n=64 | 2.73 ms ±7% | 2.75 MiB | 1582 |
-| Run/swiss_12_rounds/n=512 | 165 ms ±1% | 149 MiB | 12550 |
-| Run/swiss_12_rounds_avoid_rematches/n=64 | 2.68 ms ±1% | 2.75 MiB | 1581 |
-| Run/swiss_12_rounds_avoid_rematches/n=512 | 167 ms ±1% | 149 MiB | 12538 |
-| SwissNextRound/greedy/n=8 | 1.57 µs ±5% | 2.53 KiB | 6 |
-| SwissNextRound/avoid_rematches/n=8 | 1.64 µs ±2% | 2.53 KiB | 6 |
-| SwissNextRound/greedy/n=64 | 10.4 µs ±2% | 17.6 KiB | 6 |
-| SwissNextRound/avoid_rematches/n=64 | 11.4 µs ±1% | 17.6 KiB | 6 |
-| SwissNextRound/greedy/n=512 | 88.9 µs ±12% | 132 KiB | 6 |
-| SwissNextRound/avoid_rematches/n=512 | 94.1 µs ±2% | 132 KiB | 6 |
-| SwissNextRound/greedy/n=4096 | 729 µs ±2% | 0.986 MiB | 6 |
-| SwissNextRound/avoid_rematches/n=4096 | 749 µs ±9% | 0.981 MiB | 6 |
-| Standings/n=8 | 722 ns ±2% | 768 B | 1 |
-| Standings/n=64 | 5.54 µs ±1% | 6 KiB | 1 |
-| Standings/n=512 | 45.7 µs ±1% | 48 KiB | 1 |
-| Standings/n=4096 | 366 µs ±1% | 354 KiB | 1 |
+| Plan/single_elimination/n=8 | 585 ns ±7% | 3.36 KiB | 8 |
+| Plan/single_elimination/n=64 | 2.89 µs ±4% | 25.5 KiB | 8 |
+| Plan/single_elimination/n=512 | 19.3 µs ±1% | 202 KiB | 8 |
+| Plan/single_elimination/n=4096 | 195 µs ±9% | 1.57 MiB | 8 |
+| Plan/double_elimination/n=8 | 968 ns ±9% | 5.12 KiB | 8 |
+| Plan/double_elimination/n=64 | 5.38 µs ±3% | 42.5 KiB | 10 |
+| Plan/double_elimination/n=512 | 39.4 µs ±3% | 337 KiB | 10 |
+| Plan/double_elimination/n=4096 | 459 µs ±7% | 2.62 MiB | 10 |
+| Plan/swiss/n=8 | 710 ns ±9% | 2.64 KiB | 6 |
+| Plan/swiss/n=64 | 3.81 µs ±4% | 18.7 KiB | 6 |
+| Plan/swiss/n=512 | 27.8 µs ±5% | 141 KiB | 6 |
+| Plan/swiss/n=4096 | 232 µs ±2% | 1.05 MiB | 6 |
+| Plan/round_robin_group/n=8 | 1.46 µs ±10% | 10.2 KiB | 7 |
+| Plan/round_robin_group/n=64 | 70.7 µs ±5% | 646 KiB | 7 |
+| Plan/round_robin_group/n=512 | 6.47 ms ±4% | 40.5 MiB | 8 |
+| Plan/ffa_league/n=64 | 6.32 µs ±1% | 40.5 KiB | 10 |
+| Plan/ffa_league/n=512 | 48 µs ±6% | 308 KiB | 11 |
+| Plan/ffa_league/n=4096 | 510 µs ±20% | 2.34 MiB | 11 |
+| Run/single_elimination/n=8 | 1.19 µs ±1% | 4.78 KiB | 22 |
+| Run/single_elimination/n=64 | 7.87 µs ±1% | 38.3 KiB | 134 |
+| Run/single_elimination/n=512 | 60.8 µs ±5% | 306 KiB | 1030 |
+| Run/single_elimination/n=4096 | 528 µs ±5% | 2.37 MiB | 8198 |
+| Run/double_elimination/n=8 | 2.14 µs ±2% | 7.62 KiB | 28 |
+| Run/double_elimination/n=64 | 15.4 µs ±11% | 66 KiB | 198 |
+| Run/double_elimination/n=512 | 122 µs ±1% | 530 KiB | 1542 |
+| Run/double_elimination/n=4096 | 1.17 ms ±3% | 4.16 MiB | 12295 |
+| Run/swiss/n=8 | 7.55 µs ±1% | 24.7 KiB | 62 |
+| Run/swiss/n=64 | 584 µs ±7% | 1.37 MiB | 792 |
+| Run/swiss/n=512 | 62.6 ms ±1% | 111 MiB | 9279 |
+| Run/swiss_12_rounds/n=64 | 1.62 ms ±1% | 2.75 MiB | 1580 |
+| Run/swiss_12_rounds/n=512 | 100 ms ±4% | 149 MiB | 12374 |
+| Run/swiss_12_rounds_avoid_rematches/n=64 | 1.66 ms ±1% | 2.75 MiB | 1580 |
+| Run/swiss_12_rounds_avoid_rematches/n=512 | 101 ms ±3% | 149 MiB | 12418 |
+| SwissNextRound/greedy/n=8 | 1.17 µs ±6% | 2.53 KiB | 6 |
+| SwissNextRound/avoid_rematches/n=8 | 1.23 µs ±1% | 2.53 KiB | 6 |
+| SwissNextRound/greedy/n=64 | 7.06 µs ±1% | 17.6 KiB | 6 |
+| SwissNextRound/avoid_rematches/n=64 | 7.68 µs ±1% | 17.6 KiB | 6 |
+| SwissNextRound/greedy/n=512 | 56.6 µs ±3% | 132 KiB | 6 |
+| SwissNextRound/avoid_rematches/n=512 | 60.1 µs ±2% | 132 KiB | 6 |
+| SwissNextRound/greedy/n=4096 | 466 µs ±2% | 0.984 MiB | 6 |
+| SwissNextRound/avoid_rematches/n=4096 | 467 µs ±1% | 0.982 MiB | 6 |
+| Standings/n=8 | 417 ns ±2% | 768 B | 1 |
+| Standings/n=64 | 3.02 µs ±1% | 6 KiB | 1 |
+| Standings/n=512 | 25.4 µs ±9% | 48 KiB | 1 |
+| Standings/n=4096 | 211 µs ±3% | 353 KiB | 1 |
 
 ## License
 

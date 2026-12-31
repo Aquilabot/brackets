@@ -69,14 +69,16 @@ func (DoubleElimination) Plan(participants []Participant, opts Options) ([]Stage
 	ib := newIDBuilder(total, len("upper-r-m")+digits(lowerRounds)+digits(upperSize/2))
 	next := 0
 	for r := 1; r <= upperRounds; r++ {
+		prefix := "upper-r" + itoa(r) + "-m"
 		for m := 1; m <= upperSize>>r; m++ {
-			matches[next].ID = ib.s("upper-r").n(r).s("-m").n(m).end()
+			matches[next].ID = ib.s(prefix).n(m).end()
 			next++
 		}
 	}
 	for r := 1; r <= lowerRounds; r++ {
+		prefix := "lower-r" + itoa(r) + "-m"
 		for m := 1; m <= lowerCount(r); m++ {
-			matches[next].ID = ib.s("lower-r").n(r).s("-m").n(m).end()
+			matches[next].ID = ib.s(prefix).n(m).end()
 			next++
 		}
 	}

@@ -43,6 +43,12 @@ func (t *Tally) Grow(n int) {
 // Add records one match. The tally keeps no reference to m or its slots,
 // so callers can reuse the same Match value for every call.
 func (t *Tally) Add(m *Match) {
+	t.count(m)
+	t.table().addMatch(m)
+}
+
+// count updates the round tracking.
+func (t *Tally) count(m *Match) {
 	resolved := m.Status.Resolved()
 	if !resolved {
 		t.open = true
@@ -59,7 +65,6 @@ func (t *Tally) Add(m *Match) {
 			t.rounds[r-1].open++
 		}
 	}
-	t.table().addMatch(m)
 }
 
 // MaxRound returns the highest round number added (0 if none).

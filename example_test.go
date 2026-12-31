@@ -99,3 +99,26 @@ func ExampleRegistry() {
 	// grand-final grand_final best of 5
 	// [double_elimination ffa_league group_stage multi_stage round_robin single_elimination swiss]
 }
+
+// A session keeps the stage in memory and computes the standings only when
+// they are asked for.
+func ExampleSession() {
+	f := brackets.RoundRobin{}
+	stages, err := f.Plan([]brackets.Participant{{ID: "ana"}, {ID: "ben"}, {ID: "cleo"}, {ID: "dan"}}, brackets.Options{})
+	if err != nil {
+		panic(err)
+	}
+	s := brackets.NewSession(f, &stages[0])
+	for i, m := range s.Stage().Matches {
+		if _, err := s.ReportAt(i, brackets.Result{Winner: min(m.Home(), m.Away())}); err != nil {
+			panic(err)
+		}
+		if i == 1 {
+			fmt.Println("leader after round 1:", s.Standings()[0].ID)
+		}
+	}
+	fmt.Println("winner:", s.Stage().Winner)
+	// Output:
+	// leader after round 1: ana
+	// winner: ana
+}

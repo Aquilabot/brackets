@@ -89,16 +89,27 @@ func (f Swiss) Advance(st *Stage, _ *Match) (*Advance, error) {
 // of the stage) instead of st.Matches. st supplies the configuration:
 // Participants, Rounds, CurrentRound and Options. AdvanceTally finalizes t.
 func (Swiss) AdvanceTally(st *Stage, t *Tally) (*Advance, error) {
-	cur := t.MaxRound()
-	if cur == 0 {
-		cur = max(st.CurrentRound, 1)
-	}
+	cur := t.currentRound(st)
 	if !t.RoundResolved(cur) {
 		return &Advance{Standings: t.standings(st.Standings)}, nil
 	}
-	tb := t.table()
 	defer t.finalize()
-	tb.rank(st.Standings)
+	t.table().rank(st.Standings)
+	return t.nextRound(st, cur), nil
+}
+
+// currentRound returns the last round with matches.
+func (t *Tally) currentRound(st *Stage) int {
+	if cur := t.MaxRound(); cur > 0 {
+		return cur
+	}
+	return max(st.CurrentRound, 1)
+}
+
+// nextRound closes round cur of a Swiss stage: it pairs the next one or
+// finishes the stage. The table must be ranked.
+func (t *Tally) nextRound(st *Stage, cur int) *Advance {
+	tb := t.table()
 	total := st.Rounds
 	if total == 0 {
 		total = st.Options.Rounds
@@ -109,7 +120,7 @@ func (Swiss) AdvanceTally(st *Stage, t *Tally) (*Advance, error) {
 	if cur >= total {
 		out := &Advance{Standings: tb.standings(), Finished: true}
 		out.Winner = top(out.Standings)
-		return out, nil
+		return out
 	}
 
 	hist := tb.history()
@@ -132,11 +143,11 @@ func (Swiss) AdvanceTally(st *Stage, t *Tally) (*Advance, error) {
 	if len(pairs) == 0 {
 		out.Winner = top(out.Standings)
 		out.Finished = true
-		return out, nil
+		return out
 	}
 	out.CurrentRound = next
 	out.NewMatches = pairMatches(tb, next, pairs)
-	return out, nil
+	return out
 }
 
 func top(s []Standing) string {

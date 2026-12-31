@@ -60,6 +60,21 @@ func Report(f Format, st *Stage, matchID string, r Result) (*Advance, error) {
 // ReportAt is [Report] for the match at index i of st.Matches; it skips
 // the lookup by ID.
 func ReportAt(f Format, st *Stage, i int, r Result) (*Advance, error) {
+	m, err := setResult(st, i, r)
+	if err != nil {
+		return nil, err
+	}
+	adv, err := f.Advance(st, m)
+	if err != nil {
+		return nil, err
+	}
+	st.Apply(adv)
+	return adv, nil
+}
+
+// setResult validates r and writes it on the match at index i. An invalid
+// result changes nothing.
+func setResult(st *Stage, i int, r Result) (*Match, error) {
 	if i < 0 || i >= len(st.Matches) {
 		return nil, &LinkError{From: "#" + itoa(i), Target: "#" + itoa(i)}
 	}
@@ -97,12 +112,7 @@ func ReportAt(f Format, st *Stage, i int, r Result) (*Advance, error) {
 	}
 	m.Winner = r.Winner
 	m.Status = Finished
-	adv, err := f.Advance(st, m)
-	if err != nil {
-		return nil, err
-	}
-	st.Apply(adv)
-	return adv, nil
+	return m, nil
 }
 
 type resultError struct{ match, reason string }

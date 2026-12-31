@@ -70,6 +70,9 @@ func BenchmarkRun(b *testing.B) {
 		{"swiss_12_rounds", Swiss{}, Options{Rounds: 12, Pairing: Greedy}, []int{64, 512}},
 		{"swiss_12_rounds_avoid_rematches", Swiss{}, Options{Rounds: 12}, []int{64, 512}},
 		{"swiss_32_rounds_avoid_rematches", Swiss{}, Options{Rounds: 32}, []int{64}},
+		{"round_robin", RoundRobin{}, Options{}, []int{8, 64}},
+		{"group_stage", GroupStage{}, Options{}, []int{64, 512}},
+		{"ffa_league", FFALeague{}, Options{}, []int{64, 512}},
 	}
 	for _, c := range cases {
 		for _, n := range c.sizes {
@@ -146,5 +149,45 @@ func BenchmarkStandings(b *testing.B) {
 				Standings(st)
 			}
 		})
+	}
+}
+
+// BenchmarkSession plays whole stages like BenchmarkRun, through a Session.
+// The standings variants also read the table after every report.
+func BenchmarkSession(b *testing.B) {
+	cases := []struct {
+		name  string
+		f     Format
+		sizes []int
+	}{
+		{"swiss", Swiss{}, []int{8, 64, 512}},
+		{"round_robin", RoundRobin{}, []int{8, 64}},
+		{"group_stage", GroupStage{}, []int{64, 512}},
+		{"ffa_league", FFALeague{}, []int{64, 512}},
+	}
+	for _, c := range cases {
+		for _, variant := range []string{"", "_standings"} {
+			for _, n := range c.sizes {
+				ps := seeded(n)
+				b.Run(c.name+variant+"/"+benchName(n), func(b *testing.B) {
+					b.ReportAllocs()
+					for range b.N {
+						stages, err := c.f.Plan(ps, Options{})
+						if err != nil {
+							b.Fatal(err)
+						}
+						s := NewSession(c.f, &stages[0])
+						for i := 0; i < len(stages[0].Matches); i++ {
+							if _, err := s.ReportAt(i, Result{Winner: stages[0].Matches[i].Slots[0].ID, Scores: []int{2, 1}}); err != nil {
+								b.Fatal(err)
+							}
+							if variant != "" {
+								s.Standings()
+							}
+						}
+					}
+				})
+			}
+		}
 	}
 }

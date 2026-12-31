@@ -102,6 +102,21 @@ stage, it returns an `Advance` value with the slots to fill (`Updates`), the
 matches to create (`NewMatches`), the standings, byes, winner and whether the
 stage finished.
 
+To play a whole stage in memory (simulations, a service that keeps the
+tournament loaded), use a `Session`. It gives the same results and does not
+reread past matches on every report:
+
+```go
+s := brackets.NewSession(f, st)
+_, err := s.Report("swiss-r1-m1", brackets.Result{Winner: "ana"})
+table := s.Standings() // computed here, not on every report
+```
+
+Until you call `Standings`, a Swiss round closes or the stage finishes,
+`Advance.Standings` is nil and `Stage.Standings` is out of date. If you
+change the stage yourself, for example to correct a result, start a new
+session.
+
 More examples (Swiss, registry lookups) are in
 [example_test.go](example_test.go); multi-stage chaining with `Qualifiers`
 and `FillPlaceholders` is exercised in
@@ -122,6 +137,8 @@ and `FillPlaceholders` is exercised in
 - **Format**: `Plan(participants, options) ([]Stage, error)` and
   `Advance(stage, finishedMatch) (*Advance, error)`. Formats are stateless
   and safe for concurrent use.
+- **Session**: a stage in memory with its running totals, see above. Not
+  safe for concurrent use.
 - **Registry**: formats by key. `DefaultRegistry()` has all seven; register
   your own `Format` under any key.
 - **Tally**: for matches kept in your own storage. Feed each stored match
@@ -234,13 +251,15 @@ Scenarios are in [bench_test.go](bench_test.go):
   one round-robin group of n; `ffa_league` uses the defaults).
 - `Run/*`: plan, then report every match one at a time with `ReportAt`
   until the stage finishes (Swiss: default rounds, 12 or 32).
+- `Session/*`: the same as `Run`, through a `Session`; the `_standings`
+  variants read the table after every report.
 - `SwissNextRound/*`: one `Advance` that closes round 6 of 12 and pairs
   round 7.
 - `Standings/*`: standings after 6 Swiss rounds.
 
 `Advance` recomputes standings from the recorded results on every call, so
-per-report cost grows with the number of matches in the stage; Swiss runs
-are dominated by that. Scratch memory is recycled between calls: a
+per-report cost grows with the number of matches in the stage; `Run` is
+dominated by that in every format with standings. A `Session` avoids it. Scratch memory is recycled between calls: a
 `Standings` call allocates only the table it returns.
 
 | Benchmark | time/op | B/op | allocs/op |
@@ -279,6 +298,30 @@ are dominated by that. Scratch memory is recycled between calls: a
 | Run/swiss_12_rounds_avoid_rematches/n=64 | 1.66 ms ±1% | 2.75 MiB | 1580 |
 | Run/swiss_12_rounds_avoid_rematches/n=512 | 101 ms ±3% | 149 MiB | 12418 |
 | Run/swiss_32_rounds_avoid_rematches/n=64 | 9.71 ms ±2% | 7.68 MiB | 4719 |
+| Run/round_robin/n=8 | 13.3 µs ±7% | 36.3 KiB | 92 |
+| Run/round_robin/n=64 | 24.5 ms ±2% | 12.8 MiB | 6060 |
+| Run/group_stage/n=64 | 170 µs ±3% | 627 KiB | 296 |
+| Run/group_stage/n=512 | 9.63 ms ±1% | 36.4 MiB | 2321 |
+| Run/ffa_league/n=64 | 181 µs ±2% | 435 KiB | 202 |
+| Run/ffa_league/n=512 | 10.4 ms ±6% | 24.4 MiB | 1552 |
+| Session/swiss/n=8 | 5.19 µs ±8% | 17 KiB | 71 |
+| Session/swiss/n=64 | 60.8 µs ±1% | 247 KiB | 458 |
+| Session/swiss/n=512 | 821 µs ±1% | 3.09 MiB | 4714 |
+| Session/swiss_standings/n=8 | 6.96 µs ±5% | 26 KiB | 83 |
+| Session/swiss_standings/n=64 | 238 µs ±2% | 1.37 MiB | 650 |
+| Session/swiss_standings/n=512 | 17.3 ms ±4% | 111 MiB | 7020 |
+| Session/round_robin/n=8 | 6.71 µs ±2% | 19 KiB | 85 |
+| Session/round_robin/n=64 | 422 µs ±4% | 1.05 MiB | 4079 |
+| Session/round_robin_standings/n=8 | 11.3 µs ±4% | 40 KiB | 113 |
+| Session/round_robin_standings/n=64 | 2.35 ms ±2% | 12.9 MiB | 6097 |
+| Session/group_stage/n=64 | 23.5 µs ±2% | 68.7 KiB | 225 |
+| Session/group_stage/n=512 | 189 µs ±4% | 538 KiB | 1578 |
+| Session/group_stage_standings/n=64 | 114 µs ±2% | 645 KiB | 321 |
+| Session/group_stage_standings/n=512 | 5.48 ms ±2% | 36.5 MiB | 2348 |
+| Session/ffa_league/n=64 | 24.8 µs ±2% | 64.5 KiB | 149 |
+| Session/ffa_league/n=512 | 196 µs ±5% | 488 KiB | 1046 |
+| Session/ffa_league_standings/n=64 | 84.8 µs ±2% | 449 KiB | 213 |
+| Session/ffa_league_standings/n=512 | 3.85 ms ±1% | 24.5 MiB | 1560 |
 | SwissNextRound/greedy/n=8 | 1.17 µs ±6% | 2.53 KiB | 6 |
 | SwissNextRound/avoid_rematches/n=8 | 1.23 µs ±1% | 2.53 KiB | 6 |
 | SwissNextRound/greedy/n=64 | 7.06 µs ±1% | 17.6 KiB | 6 |

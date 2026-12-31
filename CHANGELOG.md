@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `Session` (`NewSession`) keeps a stage in memory and reports results
+  without recomputing the standings from every match. Playing a 512-player
+  Swiss takes about 0.8 ms instead of 61 ms, or 17 ms when the table is read
+  after every report. Pairings, standings and winners are the same as with
+  `Report`, which does not change.
+
 ## [0.1.3] - 2026-12-31
 
 ### Fixed

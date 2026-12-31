@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-31
+
 ### Fixed
 
 - Swiss `AvoidRematches` no longer produces avoidable rematches in long

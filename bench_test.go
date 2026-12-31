@@ -69,6 +69,7 @@ func BenchmarkRun(b *testing.B) {
 		{"swiss", Swiss{}, Options{Pairing: Greedy}, []int{8, 64, 512}},
 		{"swiss_12_rounds", Swiss{}, Options{Rounds: 12, Pairing: Greedy}, []int{64, 512}},
 		{"swiss_12_rounds_avoid_rematches", Swiss{}, Options{Rounds: 12}, []int{64, 512}},
+		{"swiss_32_rounds_avoid_rematches", Swiss{}, Options{Rounds: 32}, []int{64}},
 	}
 	for _, c := range cases {
 		for _, n := range c.sizes {

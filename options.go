@@ -39,8 +39,7 @@ const (
 	// with the highest-ranked opponent they have not met, and backtracks
 	// when that greedy choice would force a rematch later in the round.
 	// A rematch is only produced when no rematch-free pairing exists for the
-	// round (or the search budget is exhausted), in which case the result is
-	// the Greedy pairing.
+	// round, in which case the result is the Greedy pairing.
 	AvoidRematches Pairing = iota
 	// Greedy pairs the best remaining participant with the best remaining
 	// opponent they have not met yet, or with the next participant in the

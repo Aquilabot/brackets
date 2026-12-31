@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Swiss `AvoidRematches` no longer produces avoidable rematches in long
+  events (seen from about 24 rounds with 32 players). The backtracking
+  search could run out of budget and fall back to `Greedy`; those rounds are
+  now solved exactly. Rounds the search already solved get the same pairing.
+
+### Changed
+
+- The slowest Swiss rounds to pair take well under a millisecond for 64
+  players instead of up to about 20 ms.
+
 ## [0.1.2] - 2026-12-31
 
 ### Changed

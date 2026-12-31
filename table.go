@@ -41,11 +41,12 @@ type table struct {
 	metRefs []string
 
 	// Scratch of the Swiss pairing.
-	hist   history
-	fill   []int32
-	hadBye []bool
-	order  []int32
-	pairer pairer
+	hist    history
+	fill    []int32
+	hadBye  []bool
+	order   []int32
+	pairer  pairer
+	matcher matcher
 }
 
 // record is the accumulated part of a Standing.

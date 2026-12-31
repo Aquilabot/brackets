@@ -223,7 +223,13 @@ func pairRound(t *table, h *history, hadBye []bool, opts Options, round int) ([]
 	p := &t.pairer
 	p.reset(order, h)
 	if opts.Pairing == AvoidRematches && h != nil {
-		if pairs, ok := p.search(); ok {
+		pairs, ok := p.search()
+		if !ok && p.budget < 0 {
+			t.matcher.reset(order, h)
+			pairs, ok = t.matcher.pair(p.pairs[:0])
+			p.pairs = pairs
+		}
+		if ok {
 			return pairs, bye
 		}
 		p.reset(order, h)
@@ -249,9 +255,11 @@ func shuffleTies(t *table, order []int32, r *rand.Rand) {
 	}
 }
 
-// searchBudget bounds the backtracking search (opponent candidates tried
-// per round). Past it, pairing falls back to Greedy.
-const searchBudget = 1 << 20
+// searchBudget bounds the backtracking search (opponent candidates tried per
+// participant to pair). Most rounds need a few candidates each; the ones that
+// go past it can take exponential time, so they go to the matcher, which finds
+// the same pairing.
+const searchBudget = 64
 
 // pairer keeps the unpaired participants in a doubly linked list (indices
 // into order, sentinel at len(order)) so removal and restoration are O(1),
@@ -267,7 +275,7 @@ type pairer struct {
 // reset starts over with everyone in order unpaired, reusing memory.
 func (p *pairer) reset(order []int32, h *history) {
 	n := int32(len(order))
-	p.order, p.h, p.budget = order, h, searchBudget
+	p.order, p.h, p.budget = order, h, searchBudget*len(order)
 	p.next, p.prev = resize(p.next, len(order)+1), resize(p.prev, len(order)+1)
 	p.pairs = slices.Grow(p.pairs[:0], len(order)/2)
 	for i := int32(0); i <= n; i++ {

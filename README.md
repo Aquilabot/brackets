@@ -185,9 +185,11 @@ winner decides. `GroupStandings` gives one table per group.
 - `AvoidRematches` (default): participants are taken in standings order and
   each is paired with the highest-ranked opponent they have not met. If that
   greedy choice would force a rematch later in the round, the search
-  backtracks (depth-first, bounded to about a million candidate checks per
-  round). A rematch only happens when no rematch-free pairing of the round
-  exists, or the budget runs out; then the `Greedy` pairing is used.
+  backtracks. Rounds that need a long search are solved with Edmonds'
+  blossom algorithm instead, which gives the same pairing in polynomial
+  time. A rematch only happens when no rematch-free pairing of the round
+  exists; then the `Greedy` pairing is used. Up to round `n/2` one always
+  exists.
 - `Greedy`: the same order without backtracking. It never produces a
   rematch while an unmet opponent is still available for the participant
   being paired, but it can corner the bottom of the table into a rematch
@@ -231,7 +233,7 @@ Scenarios are in [bench_test.go](bench_test.go):
 - `Plan/*`: plan the first stage for n participants (`round_robin_group` is
   one round-robin group of n; `ffa_league` uses the defaults).
 - `Run/*`: plan, then report every match one at a time with `ReportAt`
-  until the stage finishes (Swiss: default rounds, or 12).
+  until the stage finishes (Swiss: default rounds, 12 or 32).
 - `SwissNextRound/*`: one `Advance` that closes round 6 of 12 and pairs
   round 7.
 - `Standings/*`: standings after 6 Swiss rounds.
@@ -276,6 +278,7 @@ are dominated by that. Scratch memory is recycled between calls: a
 | Run/swiss_12_rounds/n=512 | 100 ms ±4% | 149 MiB | 12374 |
 | Run/swiss_12_rounds_avoid_rematches/n=64 | 1.66 ms ±1% | 2.75 MiB | 1580 |
 | Run/swiss_12_rounds_avoid_rematches/n=512 | 101 ms ±3% | 149 MiB | 12418 |
+| Run/swiss_32_rounds_avoid_rematches/n=64 | 9.71 ms ±2% | 7.68 MiB | 4719 |
 | SwissNextRound/greedy/n=8 | 1.17 µs ±6% | 2.53 KiB | 6 |
 | SwissNextRound/avoid_rematches/n=8 | 1.23 µs ±1% | 2.53 KiB | 6 |
 | SwissNextRound/greedy/n=64 | 7.06 µs ±1% | 17.6 KiB | 6 |

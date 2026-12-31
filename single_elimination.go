@@ -35,14 +35,15 @@ func (SingleElimination) Plan(participants []Participant, opts Options) ([]Stage
 	from := make([]string, 2*(total-size/2))
 	links := make([]Link, total-1)
 
-	ib := newIDBuilder(total, 8)
+	ib := newIDBuilder(total, len("r-m")+digits(rounds)+digits(size/2))
+	next := 0
 	for r := range rounds {
 		count := size >> (r + 1)
 		for m := range count {
-			ib.s("r").n(r + 1).s("-m").n(m + 1).end()
+			matches[next].ID = ib.s("r").n(r + 1).s("-m").n(m + 1).end()
+			next++
 		}
 	}
-	idList := ib.build()
 
 	// roundStart(r) is the index of the first match of 0-based round r.
 	roundStart := func(r int) int { return size - (size >> r) }
@@ -53,7 +54,6 @@ func (SingleElimination) Plan(participants []Participant, opts Options) ([]Stage
 		for m := range count {
 			i := base + m
 			match := &matches[i]
-			match.ID = idList[i]
 			match.Round = r + 1
 			match.Number = m + 1
 			match.Size = 2
@@ -69,12 +69,12 @@ func (SingleElimination) Plan(participants []Participant, opts Options) ([]Stage
 			} else {
 				f := 2 * (i - size/2)
 				prev := roundStart(r-1) + 2*m
-				from[f], from[f+1] = idList[prev], idList[prev+1]
+				from[f], from[f+1] = matches[prev].ID, matches[prev+1].ID
 				match.From = from[f : f+2 : f+2]
 			}
 			if r+1 < rounds {
 				next := roundStart(r+1) + m/2
-				links[i] = Link{Match: idList[next], Slot: m % 2, Index: next}
+				links[i] = Link{Match: matches[next].ID, Slot: m % 2, Index: next}
 				match.WinnerTo = &links[i]
 			}
 		}
@@ -132,7 +132,12 @@ func (SingleElimination) Plan(participants []Participant, opts Options) ([]Stage
 }
 
 func (SingleElimination) Advance(st *Stage, finished *Match) (*Advance, error) {
-	out := &Advance{}
+	// One allocation for the result and its only update.
+	res := &struct {
+		Advance
+		update [1]SlotUpdate
+	}{}
+	out := &res.Advance
 	if finished == nil {
 		return out, nil
 	}
@@ -170,7 +175,8 @@ func (SingleElimination) Advance(st *Stage, finished *Match) (*Advance, error) {
 			return nil, &LinkError{From: finished.ID, Round: nextRound, Number: nextNumber}
 		}
 	}
-	out.Updates = []SlotUpdate{{Index: idx, Match: st.Matches[idx].ID, Slot: slot, Participant: finished.Winner}}
+	res.update[0] = SlotUpdate{Index: idx, Match: st.Matches[idx].ID, Slot: slot, Participant: finished.Winner}
+	out.Updates = res.update[:]
 	out.Finished = allResolved(st.Matches)
 	return out, nil
 }

@@ -3,6 +3,7 @@ package brackets
 import (
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // SortParticipants returns a copy of ps in seed order: seeds > 0 ascending,
@@ -43,8 +44,16 @@ func seededIDs(ps []Participant) ([]string, error) {
 		}
 		ids[i] = p.ID
 	}
-	// Duplicate check on a sorted copy: cheaper than a map for the sizes
-	// tournaments have.
+	t := newTable(ids, nil)
+	if !t.indexed {
+		t.buildIndex(len(ids))
+	}
+	distinct := t.distinct
+	t.release()
+	if distinct {
+		return ids, nil
+	}
+	// Report the first duplicate in ID order.
 	check := slices.Clone(ids)
 	slices.Sort(check)
 	for i := 1; i < len(check); i++ {
@@ -102,36 +111,48 @@ func SeedOrder(size int) []int {
 // "A".."Z", then "G27", "G28", ...
 func GroupName(i int) string {
 	if i >= 0 && i < 26 {
-		return string(rune('A' + i))
+		return "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[i : i+1]
 	}
 	return "G" + strconv.Itoa(i+1)
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
 
-// idBuilder accumulates many short IDs in one buffer and slices them out of
-// a single string, so planning N matches costs two allocations for IDs
-// instead of N.
-type idBuilder struct {
-	buf  []byte
-	ends []int
-}
-
-func newIDBuilder(n, avg int) *idBuilder {
-	return &idBuilder{buf: make([]byte, 0, n*avg), ends: make([]int, 0, n)}
-}
-
-func (b *idBuilder) s(v string) *idBuilder { b.buf = append(b.buf, v...); return b }
-func (b *idBuilder) n(v int) *idBuilder    { b.buf = strconv.AppendInt(b.buf, int64(v), 10); return b }
-func (b *idBuilder) end()                  { b.ends = append(b.ends, len(b.buf)) }
-
-func (b *idBuilder) build() []string {
-	all := string(b.buf)
-	out := make([]string, len(b.ends))
-	start := 0
-	for i, e := range b.ends {
-		out[i] = all[start:e]
-		start = e
+// digits returns the number of decimal digits of n >= 0.
+func digits(n int) int {
+	d := 1
+	for ; n >= 10; n /= 10 {
+		d++
 	}
-	return out
+	return d
+}
+
+// idBuilder writes many short IDs into one shared string, so planning N
+// matches costs one allocation for IDs instead of N.
+type idBuilder struct {
+	sb    strings.Builder
+	start int
+}
+
+// newIDBuilder reserves room for n IDs of at most width bytes. Going over
+// is safe: IDs already handed out keep the old buffer.
+func newIDBuilder(n, width int) *idBuilder {
+	b := &idBuilder{}
+	b.sb.Grow(n * width)
+	return b
+}
+
+func (b *idBuilder) s(v string) *idBuilder { b.sb.WriteString(v); return b }
+
+func (b *idBuilder) n(v int) *idBuilder {
+	var buf [20]byte
+	b.sb.Write(strconv.AppendInt(buf[:0], int64(v), 10))
+	return b
+}
+
+// end finishes the current ID and returns it.
+func (b *idBuilder) end() string {
+	id := b.sb.String()[b.start:]
+	b.start = b.sb.Len()
+	return id
 }

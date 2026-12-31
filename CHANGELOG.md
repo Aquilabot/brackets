@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Faster standings and Swiss rounds, with identical results: `Standings` and
+  `Swiss.Advance` take about a third of the time (a fifth for the standings
+  of 4096 participants), and a full 512-player Swiss allocates 111 MiB
+  instead of 464 MiB. Participants are no longer looked up in a map rebuilt
+  on every call, and the previous standings are used as the starting order
+  of the sort.
+- `Plan` allocates less in every format and is faster in most; the number
+  of allocations of `FFALeague` no longer grows with the number of groups.
+- `Advance` makes one allocation per report in elimination formats.
+
 ## [0.1.0] - 2026-10-20
 
 ### Added

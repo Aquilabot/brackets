@@ -96,7 +96,7 @@ func (f RoundRobin) Plan(participants []Participant, opts Options) ([]Stage, err
 	if st.Name == "" {
 		st.Name = "Round Robin"
 	}
-	st.Standings = newTable(ids, nil, nil).standings(identity(len(ids)))
+	st.Standings = seedStandings(ids)
 	return []Stage{st}, nil
 }
 
@@ -156,7 +156,7 @@ func (FFALeague) Plan(participants []Participant, opts Options) ([]Stage, error)
 	if st.Name == "" {
 		st.Name = "FFA League"
 	}
-	st.Standings = newTable(ids, nil, nil).standings(identity(len(ids)))
+	st.Standings = seedStandings(ids)
 	return []Stage{st}, nil
 }
 
@@ -166,14 +166,6 @@ func (FFALeague) Advance(st *Stage, _ *Match) (*Advance, error) {
 		out.Winner = top(out.Standings)
 	}
 	return out, nil
-}
-
-func identity(n int) []int32 {
-	p := make([]int32, n)
-	for i := range p {
-		p[i] = int32(i)
-	}
-	return p
 }
 
 // groupOptions applies group-stage defaults and validates the result.
@@ -257,8 +249,13 @@ func planGroups(format string, o Options, refs []string, real bool) (Stage, erro
 func assignGroups(refs []string, groupSize int, seeding Seeding) []Group {
 	count := max((len(refs)+groupSize-1)/groupSize, 1)
 	groups := make([]Group, count)
+	names := newIDBuilder(max(count-26, 0), len("G")+digits(count))
 	for g := range groups {
-		groups[g].Name = GroupName(g)
+		if g < 26 {
+			groups[g].Name = GroupName(g)
+		} else {
+			groups[g].Name = names.s("G").n(g + 1).end()
+		}
 	}
 	if seeding == Sequential {
 		for g := range groups {
@@ -302,97 +299,96 @@ func makeSlot(ref string, real bool) Slot {
 	return Slot{Placeholder: ref}
 }
 
-// circle returns the circle-method schedule of k participants (indices),
-// as rounds of (home, away) index pairs. With odd k a dummy (-1) rests.
-func circle(k int) [][][2]int {
-	if k < 2 {
-		return nil
-	}
-	teams := make([]int, k, k+1)
-	for i := range teams {
-		teams[i] = i
-	}
-	if k%2 == 1 {
-		teams = append(teams, -1)
-	}
-	t := len(teams)
-	rounds := make([][][2]int, t-1)
-	pairs := make([][2]int, 0, (t-1)*(t/2))
-	for r := range rounds {
-		start := len(pairs)
-		for i := 0; i < t/2; i++ {
-			home, away := teams[i], teams[t-1-i]
-			if home < 0 || away < 0 {
-				continue
-			}
-			pairs = append(pairs, [2]int{home, away})
-		}
-		rounds[r] = pairs[start:len(pairs):len(pairs)]
-		// Rotate every position but the first: the last moves to index 1.
-		last := teams[t-1]
-		copy(teams[2:], teams[1:t-1])
-		teams[1] = last
-	}
-	return rounds
-}
-
+// roundRobinMatches schedules every group with the circle method: with t
+// seats (one of them empty when the group is odd), seat 0 stays put and the
+// others move one seat per round, and seat i meets seat t-1-i.
 func roundRobinMatches(o Options, groups []Group, real bool) []Match {
-	total := 0
-	schedules := make([][][][2]int, len(groups))
+	total, rounds, widest, longest := 0, 0, 0, 0
 	for g := range groups {
-		schedules[g] = circle(len(groups[g].Participants))
-		for _, r := range schedules[g] {
-			total += len(r) * o.Legs
-		}
+		k := len(groups[g].Participants)
+		total += k * (k - 1) / 2 * o.Legs
+		rounds = max(rounds, circleRounds(k)*o.Legs)
+		widest += k / 2
+		longest = max(longest, len(groups[g].Name))
 	}
-	matches := make([]Match, 0, total)
+	matches := make([]Match, total)
 	slots := make([]Slot, 2*total)
-	ib := newIDBuilder(total, 12)
-	var perRound []int
-	for g, group := range groups {
-		sched := schedules[g]
+	ib := newIDBuilder(total, len("g-r-m")+longest+digits(rounds)+digits(widest))
+	perRound := make([]int, rounds)
+	i := 0
+	for g := range groups {
+		name, members := groups[g].Name, groups[g].Participants
+		k := len(members)
+		turns := circleRounds(k)
 		for leg := range o.Legs {
-			for ri, pairs := range sched {
-				round := leg*len(sched) + ri + 1
-				for len(perRound) < round {
-					perRound = append(perRound, 0)
-				}
-				for _, pr := range pairs {
-					home, away := group.Participants[pr[0]], group.Participants[pr[1]]
+			for turn := range turns {
+				round := leg*turns + turn + 1
+				num := perRound[round-1]
+				for seat := range (turns + 1) / 2 {
+					home, away := circleMember(seat, turn, turns), circleMember(turns-seat, turn, turns)
+					if home >= k || away >= k {
+						continue // the empty seat: this participant rests
+					}
 					if leg%2 == 1 {
 						home, away = away, home
 					}
-					perRound[round-1]++
-					num := perRound[round-1]
-					ib.s("g").s(group.Name).s("-r").n(round).s("-m").n(num).end()
-					i := len(matches)
+					num++
 					s := slots[2*i : 2*i+2 : 2*i+2]
-					s[0], s[1] = makeSlot(home, real), makeSlot(away, real)
-					matches = append(matches, Match{
-						Round: round, Number: num, Slots: s, Size: 2,
-						Group: group.Name, GroupIndex: g, Leg: leg + 1,
-					})
+					setSlot(&s[0], members[home], real)
+					setSlot(&s[1], members[away], real)
+					m := &matches[i]
+					m.ID = ib.s("g").s(name).s("-r").n(round).s("-m").n(num).end()
+					m.Round, m.Number, m.Slots, m.Size = round, num, s, 2
+					m.Group, m.GroupIndex, m.Leg = name, g, leg+1
+					i++
 				}
+				perRound[round-1] = num
 			}
 		}
-	}
-	for i, id := range ib.build() {
-		matches[i].ID = id
 	}
 	return matches
 }
 
+// circleRounds is the number of rounds k participants need to all meet once.
+func circleRounds(k int) int {
+	if k < 2 {
+		return 0
+	}
+	return k - 1 + k%2
+}
+
+// circleMember returns who sits at seat in the given 0-based turn.
+func circleMember(seat, turn, turns int) int {
+	if seat == 0 {
+		return 0
+	}
+	if seat -= turn; seat < 1 {
+		seat += turns
+	}
+	return seat
+}
+
+func setSlot(s *Slot, ref string, real bool) {
+	if real {
+		s.ID = ref
+	} else {
+		s.Placeholder = ref
+	}
+}
+
 func lobbyMatches(o Options, groups []Group, real bool) []Match {
 	partial := allowPartial(o)
-	n, widest := 0, 0
-	for _, g := range groups {
-		n += len(g.Participants)
-		widest = max(widest, len(g.Participants))
+	n, widest, perRound, longest := 0, 0, 0, 0
+	for g := range groups {
+		k := len(groups[g].Participants)
+		n += k
+		widest = max(widest, k)
+		perRound += (k + o.MatchSize - 1) / o.MatchSize
+		longest = max(longest, len(groups[g].Name))
 	}
-	perRound := (n + o.MatchSize - 1) / o.MatchSize
 	matches := make([]Match, 0, perRound*o.LobbyRounds)
 	slots := make([]Slot, 0, n*o.LobbyRounds)
-	ib := newIDBuilder(perRound*o.LobbyRounds, 16)
+	ib := newIDBuilder(perRound*o.LobbyRounds, len("g-r-lobby")+longest+digits(o.LobbyRounds)+digits(perRound))
 	rotated := make([]string, widest)
 	for lr := 1; lr <= o.LobbyRounds; lr++ {
 		num := 0
@@ -412,29 +408,19 @@ func lobbyMatches(o Options, groups []Group, real bool) []Match {
 					continue
 				}
 				num++
-				ib.s("g").s(group.Name).s("-r").n(lr).s("-lobby").n(num).end()
+				id := ib.s("g").s(group.Name).s("-r").n(lr).s("-lobby").n(num).end()
 				start := len(slots)
 				for _, ref := range rotated[c:end] {
 					slots = append(slots, makeSlot(ref, real))
 				}
 				matches = append(matches, Match{
-					Round: lr, Number: num, Size: o.MatchSize,
+					ID: id, Round: lr, Number: num, Size: o.MatchSize,
 					Group: group.Name, GroupIndex: g, LobbyRound: lr,
 					Partial: size < o.MatchSize,
 					Slots:   slots[start:len(slots):len(slots)],
 				})
 			}
 		}
-	}
-	// slots may have been reallocated while growing: re-slice by offsets.
-	off := 0
-	for i := range matches {
-		k := len(matches[i].Slots)
-		matches[i].Slots = slots[off : off+k : off+k]
-		off += k
-	}
-	for i, id := range ib.build() {
-		matches[i].ID = id
 	}
 	return matches
 }

@@ -1,6 +1,9 @@
 package brackets
 
-import "math/rand/v2"
+import (
+	"math/rand/v2"
+	"slices"
+)
 
 // Swiss plans a Swiss-system stage: a fixed number of rounds in which
 // participants with similar records meet, without eliminations.
@@ -45,15 +48,14 @@ func (f Swiss) Plan(participants []Participant, opts Options) ([]Stage, error) {
 	if opts.Rounds == 0 {
 		opts.Rounds = DefaultSwissRounds(len(ids))
 	}
-	t := newTable(ids, nil, nil)
-	perm := t.sorted()
-	pairs, bye := pairRound(t, perm, nil, nil, opts, 1)
+	t := newTable(ids, nil)
+	defer t.release()
+	t.rank(nil)
+	pairs, bye := pairRound(t, nil, nil, opts, 1)
 	var byes []Bye
 	if bye >= 0 {
-		byes = []Bye{{Round: 1, Participant: t.rows[bye].ID}}
-		t.rows[bye].Wins++
-		t.rows[bye].Byes++
-		t.sortPerm(perm)
+		byes = []Bye{{Round: 1, Participant: t.ids[bye]}}
+		t.giveBye(bye)
 	}
 	name := opts.Name
 	if name == "" {
@@ -69,7 +71,7 @@ func (f Swiss) Plan(participants []Participant, opts Options) ([]Stage, error) {
 		Rounds:       opts.Rounds,
 		CurrentRound: 1,
 		Byes:         byes,
-		Standings:    t.standings(perm),
+		Standings:    t.standings(),
 	}}, nil
 }
 
@@ -91,10 +93,11 @@ func (Swiss) AdvanceTally(st *Stage, t *Tally) (*Advance, error) {
 		cur = max(st.CurrentRound, 1)
 	}
 	if !t.RoundResolved(cur) {
-		return &Advance{Standings: t.Standings()}, nil
+		return &Advance{Standings: t.standings(st.Standings)}, nil
 	}
-	tb := t.t
-	perm := tb.sorted()
+	tb := t.table()
+	defer t.finalize()
+	tb.rank(st.Standings)
 	total := st.Rounds
 	if total == 0 {
 		total = st.Options.Rounds
@@ -103,28 +106,28 @@ func (Swiss) AdvanceTally(st *Stage, t *Tally) (*Advance, error) {
 		total = DefaultSwissRounds(t.participants)
 	}
 	if cur >= total {
-		out := &Advance{Standings: tb.standings(perm), Finished: true}
+		out := &Advance{Standings: tb.standings(), Finished: true}
 		out.Winner = top(out.Standings)
 		return out, nil
 	}
 
-	hist := t.history()
-	hadBye := make([]bool, len(tb.rows))
+	hist := tb.history()
+	tb.hadBye = resize(tb.hadBye, len(tb.recs))
+	hadBye := tb.hadBye
+	clear(hadBye)
 	for _, b := range t.byes {
-		if i, ok := tb.find(b.Participant); ok {
+		if i := tb.find(b.Participant); i >= 0 {
 			hadBye[i] = true
 		}
 	}
 	next := cur + 1
-	pairs, bye := pairRound(tb, perm, hist, hadBye, st.Options, next)
+	pairs, bye := pairRound(tb, hist, hadBye, st.Options, next)
 	out := &Advance{}
 	if bye >= 0 {
-		out.NewByes = []Bye{{Round: next, Participant: tb.rows[bye].ID}}
-		tb.rows[bye].Wins++
-		tb.rows[bye].Byes++
-		tb.sortPerm(perm)
+		out.NewByes = []Bye{{Round: next, Participant: tb.ids[bye]}}
+		tb.giveBye(bye)
 	}
-	out.Standings = tb.standings(perm)
+	out.Standings = tb.standings()
 	if len(pairs) == 0 {
 		out.Winner = top(out.Standings)
 		out.Finished = true
@@ -143,17 +146,14 @@ func top(s []Standing) string {
 }
 
 func pairMatches(t *table, round int, pairs [][2]int32) []Match {
-	ib := newIDBuilder(len(pairs), 16)
-	for i := range pairs {
-		ib.s("swiss-r").n(round).s("-m").n(i + 1).end()
-	}
-	idList := ib.build()
+	ib := newIDBuilder(len(pairs), len("swiss-r-m")+digits(round)+digits(len(pairs)))
 	matches := make([]Match, len(pairs))
 	slots := make([]Slot, 2*len(pairs))
 	for i, p := range pairs {
 		s := slots[2*i : 2*i+2 : 2*i+2]
-		s[0], s[1] = slotFor(t.rows[p[0]].ID), slotFor(t.rows[p[1]].ID)
-		matches[i] = Match{ID: idList[i], Round: round, Number: i + 1, Slots: s, Size: 2}
+		s[0], s[1] = slotFor(t.ids[p[0]]), slotFor(t.ids[p[1]])
+		id := ib.s("swiss-r").n(round).s("-m").n(i + 1).end()
+		matches[i] = Match{ID: id, Round: round, Number: i + 1, Slots: s, Size: 2}
 	}
 	return matches
 }
@@ -186,11 +186,19 @@ func (h *history) met(a, b int32) bool {
 	return false
 }
 
-// pairRound pairs the rows in perm (ranking order). It returns the pairs
-// (higher-ranked participant first) and the row receiving a bye, or -1.
-func pairRound(t *table, perm []int32, h *history, hadBye []bool, opts Options, round int) ([][2]int32, int32) {
-	order := make([]int32, len(perm))
-	copy(order, perm)
+// giveBye credits a bye to a row and updates the ranking.
+func (t *table) giveBye(row int32) {
+	t.recs[row].wins++
+	t.recs[row].byes++
+	t.sortPerm()
+}
+
+// pairRound pairs the ranked rows of t. It returns the pairs (higher-ranked
+// participant first) and the row receiving a bye, or -1. The pairs are
+// scratch memory of t.
+func pairRound(t *table, h *history, hadBye []bool, opts Options, round int) ([][2]int32, int32) {
+	t.order = append(t.order[:0], t.perm...)
+	order := t.order
 	if opts.Shuffle {
 		src := opts.Rand
 		if src == nil {
@@ -210,12 +218,13 @@ func pairRound(t *table, perm []int32, h *history, hadBye []bool, opts Options, 
 		bye = order[at]
 		order = append(order[:at], order[at+1:]...)
 	}
-	p := newPairer(order, h)
+	p := &t.pairer
+	p.reset(order, h)
 	if opts.Pairing == AvoidRematches && h != nil {
 		if pairs, ok := p.search(); ok {
 			return pairs, bye
 		}
-		p = newPairer(order, h)
+		p.reset(order, h)
 	}
 	return p.greedy(), bye
 }
@@ -224,8 +233,8 @@ func pairRound(t *table, perm []int32, h *history, hadBye []bool, opts Options, 
 // tie-breaker except seed order).
 func shuffleTies(t *table, order []int32, r *rand.Rand) {
 	same := func(a, b int32) bool {
-		x, y := &t.rows[a], &t.rows[b]
-		return x.Wins == y.Wins && x.Losses == y.Losses && x.Diff() == y.Diff() && x.PointsFor == y.PointsFor
+		x, y := &t.recs[a], &t.recs[b]
+		return x.wins == y.wins && x.losses == y.losses && x.diff() == y.diff() && x.pointsFor == y.pointsFor
 	}
 	for i := 0; i < len(order); {
 		j := i + 1
@@ -253,15 +262,16 @@ type pairer struct {
 	budget     int
 }
 
-func newPairer(order []int32, h *history) *pairer {
+// reset starts over with everyone in order unpaired, reusing memory.
+func (p *pairer) reset(order []int32, h *history) {
 	n := int32(len(order))
-	p := &pairer{order: order, next: make([]int32, n+1), prev: make([]int32, n+1), h: h,
-		pairs: make([][2]int32, 0, n/2), budget: searchBudget}
+	p.order, p.h, p.budget = order, h, searchBudget
+	p.next, p.prev = resize(p.next, len(order)+1), resize(p.prev, len(order)+1)
+	p.pairs = slices.Grow(p.pairs[:0], len(order)/2)
 	for i := int32(0); i <= n; i++ {
 		p.next[i] = (i + 1) % (n + 1)
 		p.prev[i] = (i + n) % (n + 1)
 	}
-	return p
 }
 
 func (p *pairer) sentinel() int32 { return int32(len(p.order)) }

@@ -1,5 +1,7 @@
 package brackets
 
+import "slices"
+
 // Tally accumulates a stage's matches one at a time: standings, the pairs
 // that already met, and round completion. It lets callers that keep
 // matches in their own storage advance a stage without first copying every
@@ -10,11 +12,9 @@ package brackets
 // The result is identical to the stage-based functions over the same
 // matches in the same order ([Standings], [Swiss.Advance]).
 type Tally struct {
-	t            *table
-	tb           table
+	t            *table // nil once finalized
 	participants int
 	byes         []Bye
-	met          []string // flattened pairs of refs from two-slot matches
 	rounds       []roundCount
 	roundsBuf    [16]roundCount
 	maxRound     int
@@ -26,9 +26,7 @@ type roundCount struct{ total, open int }
 // NewTally starts a tally over the stage's participants (in seed order)
 // and the byes granted so far.
 func NewTally(participants []string, byes []Bye) *Tally {
-	t := &Tally{participants: len(participants), byes: byes}
-	t.tb.init(participants, byes)
-	t.t = &t.tb
+	t := &Tally{participants: len(participants), byes: byes, t: newTable(participants, byes)}
 	t.rounds = t.roundsBuf[:0]
 	return t
 }
@@ -36,10 +34,9 @@ func NewTally(participants []string, byes []Bye) *Tally {
 // Grow reserves room for n more matches. It is optional and only saves
 // reallocations when the number of matches is known up front.
 func (t *Tally) Grow(n int) {
-	if free := cap(t.met) - len(t.met); free < 2*n {
-		met := make([]string, len(t.met), len(t.met)+2*n)
-		copy(met, t.met)
-		t.met = met
+	if n > 0 {
+		tb := t.table()
+		tb.met = slices.Grow(tb.met, 2*n)
 	}
 }
 
@@ -62,22 +59,7 @@ func (t *Tally) Add(m *Match) {
 			t.rounds[r-1].open++
 		}
 	}
-	var refs [2]string
-	k := 0
-	for si := range m.Slots {
-		if ref := m.Slots[si].Ref(); ref != "" {
-			if k < 2 {
-				refs[k] = ref
-			}
-			k++
-		}
-	}
-	if k == 2 {
-		t.met = append(t.met, refs[0], refs[1])
-	}
-	if m.Status == Finished {
-		t.t.addMatch(m)
-	}
+	t.table().addMatch(m)
 }
 
 // MaxRound returns the highest round number added (0 if none).
@@ -93,35 +75,29 @@ func (t *Tally) AllResolved() bool { return !t.open }
 
 // Standings returns the ranked standings (see [Standing]). It finalizes
 // the tally: do not call Add, Standings or AdvanceTally on it afterwards.
-func (t *Tally) Standings() []Standing { return t.t.ranked() }
+func (t *Tally) Standings() []Standing { return t.standings(nil) }
 
-// history resolves the recorded pairs to table rows.
-func (t *Tally) history() *history {
-	n := len(t.t.rows)
-	h := &history{start: make([]int32, n+1)}
-	deg := make([]int32, n)
-	rows := make([]int32, 0, len(t.met))
-	for i := 0; i+1 < len(t.met); i += 2 {
-		a, okA := t.t.find(t.met[i])
-		b, okB := t.t.find(t.met[i+1])
-		if !okA || !okB {
-			continue
-		}
-		rows = append(rows, a, b)
-		deg[a]++
-		deg[b]++
+func (t *Tally) standings(hint []Standing) []Standing {
+	tb := t.table()
+	tb.rank(hint)
+	out := tb.standings()
+	t.finalize()
+	return out
+}
+
+// table returns the tally's table. A finalized tally gave its table back to
+// the pool, so misusing one starts from an empty table instead of touching
+// memory that now belongs to someone else.
+func (t *Tally) table() *table {
+	if t.t == nil {
+		t.t = newTable(nil, nil)
 	}
-	for i := 0; i < n; i++ {
-		h.start[i+1] = h.start[i] + deg[i]
+	return t.t
+}
+
+func (t *Tally) finalize() {
+	if t.t != nil {
+		t.t.release()
+		t.t = nil
 	}
-	h.adj = make([]int32, h.start[n])
-	copy(deg, h.start[:n])
-	for i := 0; i+1 < len(rows); i += 2 {
-		a, b := rows[i], rows[i+1]
-		h.adj[deg[a]] = b
-		deg[a]++
-		h.adj[deg[b]] = a
-		deg[b]++
-	}
-	return h
 }

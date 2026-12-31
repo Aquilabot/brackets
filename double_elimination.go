@@ -65,30 +65,32 @@ func (DoubleElimination) Plan(participants []Participant, opts Options) ([]Stage
 	}
 	gf := total - 1
 
-	ib := newIDBuilder(total, 14)
+	matches := make([]Match, total)
+	ib := newIDBuilder(total, len("upper-r-m")+digits(lowerRounds)+digits(upperSize/2))
+	next := 0
 	for r := 1; r <= upperRounds; r++ {
 		for m := 1; m <= upperSize>>r; m++ {
-			ib.s("upper-r").n(r).s("-m").n(m).end()
+			matches[next].ID = ib.s("upper-r").n(r).s("-m").n(m).end()
+			next++
 		}
 	}
 	for r := 1; r <= lowerRounds; r++ {
 		for m := 1; m <= lowerCount(r); m++ {
-			ib.s("lower-r").n(r).s("-m").n(m).end()
+			matches[next].ID = ib.s("lower-r").n(r).s("-m").n(m).end()
+			next++
 		}
 	}
-	ib.s("grand-final").end()
-	idList := ib.build()
+	matches[gf].ID = "grand-final"
 
-	matches := make([]Match, total)
 	slots := make([]Slot, 2*total)
 	links := make([]Link, 0, 2*total)
 	from := make([]string, 0, 2*total)
 	link := func(target, slot int) *Link {
-		links = append(links, Link{Match: idList[target], Slot: slot, Index: target})
+		links = append(links, Link{Match: matches[target].ID, Slot: slot, Index: target})
 		return &links[len(links)-1]
 	}
 	feeders := func(a, b int) []string {
-		from = append(from, idList[a], idList[b])
+		from = append(from, matches[a].ID, matches[b].ID)
 		return from[len(from)-2 : len(from) : len(from)]
 	}
 
@@ -99,7 +101,7 @@ func (DoubleElimination) Plan(participants []Participant, opts Options) ([]Stage
 			i := upperStart(r) + m - 1
 			match := &matches[i]
 			*match = Match{
-				ID: idList[i], Round: 2*r - 1, Number: m, Size: 2,
+				ID: match.ID, Round: 2*r - 1, Number: m, Size: 2,
 				Slots:   slots[2*i : 2*i+2 : 2*i+2],
 				Bracket: UpperBracket, BracketRound: r, BestOf: 3,
 			}
@@ -135,7 +137,7 @@ func (DoubleElimination) Plan(participants []Participant, opts Options) ([]Stage
 				bo = 1
 			}
 			*match = Match{
-				ID: idList[i], Round: r, Number: m, Size: 2,
+				ID: match.ID, Round: r, Number: m, Size: 2,
 				Slots:   slots[2*i : 2*i+2 : 2*i+2],
 				Bracket: LowerBracket, BracketRound: r, BestOf: bo, Elimination: true,
 			}
@@ -162,7 +164,7 @@ func (DoubleElimination) Plan(participants []Participant, opts Options) ([]Stage
 	}
 
 	matches[gf] = Match{
-		ID: idList[gf], Round: 2*upperRounds + 1, Number: 1, Size: 2,
+		ID: matches[gf].ID, Round: 2*upperRounds + 1, Number: 1, Size: 2,
 		Slots:   slots[2*gf : 2*gf+2 : 2*gf+2],
 		Bracket: GrandFinal, BracketRound: 1, BestOf: 5,
 		From: feeders(upperStart(upperRounds), lowerStarts[lowerRounds]),
@@ -191,7 +193,12 @@ func (DoubleElimination) Plan(participants []Participant, opts Options) ([]Stage
 // Targets are resolved by match ID, so the links stored on the matches are
 // the source of truth.
 func (f DoubleElimination) Advance(st *Stage, finished *Match) (*Advance, error) {
-	out := &Advance{}
+	// One allocation for the result and its updates.
+	res := &struct {
+		Advance
+		updates [2]SlotUpdate
+	}{}
+	out := &res.Advance
 	if finished == nil {
 		return out, nil
 	}
@@ -200,6 +207,9 @@ func (f DoubleElimination) Advance(st *Stage, finished *Match) (*Advance, error)
 		out.Winner = mv.Winner
 		out.Finished = true
 		return out, nil
+	}
+	if mv.WinnerTo != nil || mv.LoserTo != nil {
+		out.Updates = res.updates[:0]
 	}
 	if mv.WinnerTo != nil {
 		u, err := linkUpdate(st, finished.ID, *mv.WinnerTo, mv.Winner)

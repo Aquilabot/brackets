@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-31
+
 ### Changed
 
 - Faster standings and Swiss rounds, with identical results: `Standings` and
